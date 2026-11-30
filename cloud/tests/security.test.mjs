@@ -6,19 +6,36 @@ async function fixture(){
  return {...f,env,db,call,login,advance:n=>at+=n,clock:()=>at,cleanup(){db.db.close();}};
 }
 
-test('Internet authentication requires an approved employee device plus PIN, secure cookies and CSRF',async()=>{const f=await fixture();try{
- assert.equal((await f.call('state',{token:'__Host-oeste='+ '0'.repeat(64)})).status,401);assert.equal((await f.login('EmpleadoUno','employee@example.test',{}, {device:null})).data.needsApproval,true);
- const login=await f.login();assert.equal(login.status,200);assert.match(login.headers.get('Set-Cookie'),/__Host-oeste=.*HttpOnly; Secure; SameSite=Strict/);const auth={token:login.cookie,csrf:login.data.csrf};assert.equal((await f.call('state',auth)).data.role,'employee');assert.equal((await f.call('state',{...auth,device:null})).status,401);
- const body={card:1,vehicle:{plate:'SYNTHETIC123'},service:{mode:'hourly'}};assert.equal((await f.call('entry',{...auth,body,csrf:'forged'})).status,403);assert.equal((await f.call('entry',{...auth,body,origin:'https://evil.invalid'})).status,403);assert.equal((await f.call('cards',auth)).status,403);assert.equal((await f.call('entry',{...auth,body:{...body,photo:'not accepted'}})).status,400);
- assert.equal((await f.call('entry',{...auth,body})).status,200);f.advance(43200001);assert.equal((await f.call('state',auth)).status,401);
+test('PIN-only login from any browser retains secure cookies, role checks and CSRF',async()=>{const f=await fixture();try{
+ assert.equal((await f.call('state',{token:'__Host-oeste='+ '0'.repeat(64)})).status,401);
+ const login=await f.login('EmpleadoUno','employee@example.test',{}, {device:null});
+ assert.equal(login.status,200);
+ assert.equal(login.data.needsApproval,undefined);
+ assert.match(login.headers.get('Set-Cookie'),/__Host-oeste=.*HttpOnly; Secure; SameSite=Strict/);
+ const auth={token:login.cookie,csrf:login.data.csrf,device:null};
+ assert.equal((await f.call('state',auth)).data.role,'employee');
+ const body={card:1,vehicle:{plate:'SYNTHETIC123'},service:{mode:'hourly'}};
+ assert.equal((await f.call('entry',{...auth,body,csrf:'forged'})).status,403);
+ assert.equal((await f.call('entry',{...auth,body,origin:'https://evil.invalid'})).status,403);
+ assert.equal((await f.call('cards',auth)).status,403);
+ assert.equal((await f.call('entry',{...auth,body:{...body,photo:'not accepted'}})).status,400);
+ assert.equal((await f.call('entry',{...auth,body})).status,200);
+ f.advance(43200001);
+ assert.equal((await f.call('state',auth)).status,401);
  }finally{f.cleanup();}});
-test('new phones require approval on a trusted administrator device, and revocation terminates their sessions',async()=>{const f=await fixture();try{
- const pending=await f.login('EmpleadoUno','employee@example.test',{}, {device:null});assert.equal(pending.status,202);assert.ok(pending.data.needsApproval);assert.equal((await f.call('state',{token:pending.cookie,device:null})).status,401);
- const owner=await f.login('OwnerCase','owner@example.test'),auth={token:owner.cookie,csrf:owner.data.csrf,identity:'owner@example.test'};assert.equal(owner.status,200);assert.equal((await f.call('state',{...auth,device:null})).status,401);
- const requests=(await f.call('devices',auth)).data.requests,r=requests.find(r=>r.code===pending.data.requestCode);assert.ok(r);assert.ok(!JSON.stringify(requests).includes('token_hash'));assert.equal((await f.call('device-approve',{...auth,body:{id:r.id,confirmed:true}})).status,200);
- const approvedToken=pending.cookie.split('=')[1],employee=await f.login('EmpleadoUno','employee@example.test',{}, {device:approvedToken});assert.equal(employee.status,200);const theirs={token:employee.cookie,csrf:employee.data.csrf,device:approvedToken};assert.equal((await f.call('state',theirs)).status,200);
- assert.equal((await f.call('device-revoke',{...auth,body:{id:r.id,reason:'Teléfono sintético retirado'}})).status,200);assert.equal((await f.call('state',theirs)).status,401);
- for(let i=0;i<5;i++)await f.call('login',{body:{name:'EmpleadoDos',password:'000000'},identity:'employee2@example.test'});assert.equal((await f.login('EmpleadoDos','employee2@example.test')).status,429);
+
+test('every phone can log in with a valid PIN; retired device endpoints remain unavailable',async()=>{const f=await fixture();try{
+ const employee=await f.login('EmpleadoUno','employee@example.test',{}, {device:null});
+ const owner=await f.login('OwnerCase','owner@example.test',{}, {device:null});
+ assert.equal(employee.status,200);assert.equal(owner.status,200);
+ assert.equal((await f.call('state',{token:employee.cookie,device:null})).status,200);
+ const admin={token:owner.cookie,csrf:owner.data.csrf,identity:'owner@example.test',device:null};
+ assert.equal((await f.call('state',admin)).status,200);
+ assert.equal((await f.call('devices',admin)).status,404);
+ assert.equal((await f.call('device-approve',{...admin,body:{id:crypto.randomUUID(),confirmed:true}})).status,404);
+ assert.equal(f.db.db.prepare('SELECT count(*) n FROM device_requests').get().n,0);
+ for(let i=0;i<5;i++)await f.call('login',{body:{name:'EmpleadoDos',password:'000000'},identity:'employee2@example.test',device:null});
+ assert.equal((await f.login('EmpleadoDos','employee2@example.test')).status,429);
  }finally{f.cleanup();}});
 
 test('opaque result lookup recovers committed payments after response loss and scopes results to actor',async()=>{const f=await fixture();try{
