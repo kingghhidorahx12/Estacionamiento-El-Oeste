@@ -8,14 +8,17 @@ const ui=readFileSync(new URL('../ui.js',import.meta.url),'utf8');
 const historical=readFileSync(new URL('../../web/app.js',import.meta.url),'utf8');
 const vehicle=readFileSync(new URL('../../web/vehicle.js',import.meta.url),'utf8');
 
-test('the final asset preserves the view source literally and compiles as a single script',()=>{
+test('literal source is guarded before transpilation and final controllers compile as single scripts',()=>{
+ const compiler=readFileSync(new URL('../scripts/assets.mjs',import.meta.url),'utf8');
+ // The literal checks run inside every build, before esbuild transforms the text.
+ assert.ok(compiler.includes('app.includes(originalUi)'));
+ assert.ok(compiler.includes('.includes(managementSource)'));
  const built=readFileSync(new URL('../../build/cloud-assets/app.js',import.meta.url),'utf8');
- assert.ok(built.includes(ui),'Build must not interpret dollar sequences as replacement patterns');
  new vm.Script(built);
  const client=readFileSync(new URL('../../build/cloud-assets/cloud-client.js',import.meta.url),'utf8');
- assert.ok(client.includes(readFileSync(new URL('../management.js',import.meta.url),'utf8')));
  new vm.Script(client);
- for(const name of ['entryView','checkoutView','adminView'])assert.equal((built.match(new RegExp('function '+name+'\\(','g'))||[]).length,1);
+ for(const name of ['entryView','checkoutView','adminView'])assert.equal((built.match(new RegExp('function '+name+'\\s*\\(','g'))||[]).length,1);
+ for(const name of ['cloudDeviceManager','cloudRequest'])assert.equal((client.match(new RegExp('function '+name+'\\s*\\(','g'))||[]).length,1);
 });
 
 const extract=name=>historical.match(new RegExp('^(?:async )?function '+name+'\\([^]*?(?=\\n(?:async )?function )','m'))[0];
