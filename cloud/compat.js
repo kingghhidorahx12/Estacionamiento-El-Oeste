@@ -42,8 +42,52 @@
    var checks=0,poll=setInterval(function(){if(revealReady()||++checks>50)clearInterval(poll);},300);
   }
  }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',watchBoot);
- else watchBoot();
+
+ // Safari before 15.4 has no HTMLDialogElement API. Keep essential dialogs usable.
+ function installLegacyDialog(){
+  var dialog=document.getElementById('modal');
+  if(!dialog||typeof dialog.showModal==='function')return;
+  var backdrop=document.createElement('div'),previousFocus=null;
+  backdrop.className='legacy-dialog-backdrop';
+  dialog.parentNode.insertBefore(backdrop,dialog);
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  dialog.setAttribute('tabindex','-1');
+  Object.defineProperty(dialog,'open',{configurable:true,get:function(){return dialog.hasAttribute('open');},set:function(value){if(value)dialog.setAttribute('open','');else dialog.removeAttribute('open');}});
+  dialog.showModal=function(){
+   if(dialog.open)return;
+   previousFocus=document.activeElement;
+   dialog.setAttribute('open','');
+   dialog.classList.add('legacy-modal');
+   backdrop.classList.add('active');
+   var first=dialog.querySelector('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]');
+   (first||dialog).focus();
+  };
+  dialog.close=function(){
+   if(!dialog.open)return;
+   dialog.removeAttribute('open');
+   dialog.classList.remove('legacy-modal');
+   backdrop.classList.remove('active');
+   var evt=document.createEvent('Event');evt.initEvent('close',false,false);dialog.dispatchEvent(evt);
+   if(previousFocus&&typeof previousFocus.focus==='function')previousFocus.focus();
+  };
+  dialog.addEventListener('keydown',function(e){
+   if(e.key==='Escape'){
+    var cancel=document.createEvent('Event');cancel.initEvent('cancel',false,true);
+    if(dialog.dispatchEvent(cancel)){e.preventDefault();dialog.close();}
+   }
+   if(e.key==='Tab'){
+    var fields=dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]');
+    var active=[],i;
+    for(i=0;i<fields.length;i++)if(fields[i].offsetParent!==null)active.push(fields[i]);
+    if(!active.length){e.preventDefault();dialog.focus();return;}
+    if(e.shiftKey&&document.activeElement===active[0]){e.preventDefault();active[active.length-1].focus();}
+    else if(!e.shiftKey&&document.activeElement===active[active.length-1]){e.preventDefault();active[0].focus();}
+   }
+  });
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){installLegacyDialog();watchBoot();});
+ else {installLegacyDialog();watchBoot();}
  setTimeout(function(){
   if(revealReady())return;
   var loading=document.getElementById('cloud-loading');
@@ -53,15 +97,16 @@
   var box=document.createElement('section');box.className='panel';
   var title=document.createElement('h2');title.textContent='No se pudo iniciar El Oeste';
   var message=document.createElement('p');
-  message.textContent='El navegador no logró abrir el acceso. Puedes actualizar Chrome o volver a cargar la aplicación.';
+  message.textContent='El navegador no logró abrir el acceso. Actualiza el navegador o el sistema, o vuelve a cargar la aplicación.';
   var details=document.createElement('p');details.className='fine';
-  details.textContent='Chrome '+version+' · '+system+(bootIssue?' · '+bootIssue:' · No se confirmó el inicio.');
+  var ios=navigator.userAgent.match(/(?:iPhone|iPad|iPod).*OS ([0-9_]+)/),device=ios?'iOS '+ios[1].replace(/_/g,'.'):('Chrome '+version+' · '+system);
+  details.textContent=device+(bootIssue?' · '+bootIssue:' · No se confirmó el inicio.');
   var safety=document.createElement('p');safety.className='fine';
   safety.textContent='Los movimientos y los cobros confirmados permanecen en el servidor. No repitas un cobro sin consultarlo.';
   var retry=document.createElement('a');retry.className='primary';retry.href='/?recargar='+Date.now();retry.textContent='Reintentar carga';
-  var update=document.createElement('a');update.className='secondary';update.href='https://play.google.com/store/apps/details?id=com.android.chrome';update.textContent='Actualizar Chrome';
-  update.rel='noopener noreferrer';update.target='_blank';
-  box.appendChild(title);box.appendChild(message);box.appendChild(details);box.appendChild(safety);box.appendChild(retry);box.appendChild(update);
+  box.appendChild(title);box.appendChild(message);box.appendChild(details);box.appendChild(safety);box.appendChild(retry);
+  if(ios){var advice=document.createElement('p');advice.className='fine';advice.textContent='Para actualizar: Ajustes → General → Actualización de software.';box.appendChild(advice);}
+  else{var update=document.createElement('a');update.className='secondary';update.href='https://play.google.com/store/apps/details?id=com.android.chrome';update.textContent='Actualizar Chrome';update.rel='noopener noreferrer';update.target='_blank';box.appendChild(update);}
   while(loading.firstChild)loading.removeChild(loading.firstChild);
   loading.appendChild(box);
  },15000);
