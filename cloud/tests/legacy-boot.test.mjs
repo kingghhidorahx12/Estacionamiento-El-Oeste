@@ -22,3 +22,11 @@ test('browser scripts are transpiled to avoid optional chaining and nullish coal
   assert.doesNotMatch(source,/\?\.(?=[a-zA-Z_$\[(])|\?\?/,name+' still contains modern syntax');
  }
 });
+
+test('cloud login and team UI no longer request or list device approvals',async()=>{
+ const html=await built('index.html'),app=await built('app.js'),client=await built('cloud-client.js');
+ assert.match(html,/name="password"/);
+ assert.doesNotMatch(html,/cloud-device-approval|name="deviceLabel"/);
+ assert.doesNotMatch(app,/data-action="cloud-devices"/);
+ assert.doesNotMatch(client,/needsApproval|cloudDeviceManager|cloudDevices\(/);
+});
