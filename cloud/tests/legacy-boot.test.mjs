@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const built=name=>readFile(new URL('../../build/cloud-assets/'+name,import.meta.url),'utf8');
+
+test('cloud output includes versioned boot script and a legacy-safe startup path',async()=>{
+ const html=await built('index.html'),compat=await built('compat.js');
+ assert.match(html,/src="\/compat\.js\?v=[a-f0-9]{16}"/);
+ assert.match(compat,/MutationObserver/);
+ assert.match(compat,/loading\.hidden=true/);
+ assert.match(compat,/No se pudo iniciar El Oeste/);
+ assert.match(compat,/Reintentar carga/);
+});
+
+test('browser scripts are transpiled to avoid optional chaining and nullish coalescing',async()=>{
+ for(const name of ['cloud-client.js','app.js','ocr.js','cards.js','peripherals.js','vehicle.js','options.js','icons.js']){
+  const source=await built(name);
+  assert.ok(source.length>0,name+' must not be empty');
+  assert.doesNotMatch(source,/\?\.(?=[a-zA-Z_$\[(])|\?\?/,name+' still contains modern syntax');
+ }
+});
