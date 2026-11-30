@@ -17,8 +17,9 @@ test('private initialization requires a valid unexpired one-use link and explici
 
   const result=await setup(f.store,f.env,f.body,f.at);
   assert.ok(result.data.ok);
-  assert.match(result.cookies[0],/__Host-oeste-device=.*HttpOnly; Secure/);
+  assert.deepEqual(result.cookies,[]);
   assert.equal(f.db.db.prepare('SELECT count(*) n FROM cards').get().n,60);
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM devices').get().n,0);
   const u=f.db.db.prepare('SELECT * FROM users').get();
   assert.equal(u.display_name,'OwnerCase');
   assert.equal(u.totp_box,null);
