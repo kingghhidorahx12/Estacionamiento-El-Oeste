@@ -81,9 +81,11 @@ app=app.replaceAll('Servidor de prueba','Aplicación');
 await writeFile(resolve(out,'app.js'),app);
  // Transpile FIRST-PARTY browser scripts without bundling or changing shared globals.
  // Chrome 64 supports async/await but not optional chaining and newer syntax.
+ // Safari <14.1 has a destructuring engine bug (esbuild issue #4436).
+ // Do not override destructuring support: it could silently corrupt behavior.
 for(const file of ['cloud-client.js','app.js','ocr.js','cards.js','peripherals.js','vehicle.js','options.js','icons.js']){
  const path=resolve(out,file),source=await readFile(path,'utf8');
- const {code}=await transform(source,{target:['chrome64','safari12'],charset:'utf8',sourcefile:file});
+ const {code}=await transform(source,{target:['chrome64','safari14.1'],charset:'utf8',sourcefile:file});
  await writeFile(path,code);
 }
 
