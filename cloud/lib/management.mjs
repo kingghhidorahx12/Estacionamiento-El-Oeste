@@ -9,7 +9,7 @@ export async function devices(api){
  FROM devices d JOIN users u ON u.id=d.user_id ORDER BY d.created DESC,d.id LIMIT 500`);
  return {devices:rows.map(d=>({...d,current:d.id===api.user.device_id,state:d.state!=='active'?'revoked':!d.active?'inactive':d.expires<=api.at?'expired':'active'})).sort((a,b)=>Number(b.current)-Number(a.current)),
  requests:await api.store.all(`SELECT r.id,r.code,r.label,r.created,r.expires,u.display_name AS name,COALESCE(u.login_name,u.name) AS login FROM device_requests r JOIN users u ON u.id=r.user_id
- WHERE r.state='pending' AND r.expires>? AND u.active=1 AND u.deleted_at IS NULL AND r.user_revision=u.revision ORDER BY r.created DESC LIMIT 100`,api.at)};
+ WHERE r.state='pending' AND (r.expires=0 OR r.expires>?) AND u.active=1 AND u.deleted_at IS NULL AND r.user_revision=u.revision ORDER BY r.created DESC LIMIT 100`,api.at)};
 }
 
 const countExpressions={
@@ -79,7 +79,7 @@ export async function manage(api,path,b,tx){
  }
 
  if(path==='device-deny'){
-  const r=await api.store.one("SELECT id,revision FROM device_requests WHERE id=? AND state='pending' AND expires>?",b.id,api.at);
+  const r=await api.store.one("SELECT id,revision FROM device_requests WHERE id=? AND state='pending' AND (expires=0 OR expires>?)",b.id,api.at);
   requireThat(r,'La solicitud venció o ya fue resuelta.',409);
   tx.guard("EXISTS(SELECT 1 FROM device_requests WHERE id=? AND state='pending' AND revision=? AND expires>?)",[r.id,r.revision,api.at]);
   tx.write(`UPDATE device_requests SET state='denied',revision=revision+1 WHERE id=? AND ${tx.exists()}`,[r.id]);
