@@ -22,7 +22,6 @@ manifest.theme_color='#244743';manifest.background_color='#f2eee4';
 await writeFile(resolve(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
 let app=await readFile(resolve(out,'app.js'),'utf8');const replace=(old,value)=>{if(!app.includes(old))throw new Error('Web source changed; review cloud adaptation: '+old.slice(0,60));app=app.replace(old,value);};
 replace('async function request(path,body) {','async function request(path,body) {\n  return cloudRequest(path,body);\n  /* Historical local transport below remains unreachable in the cloud build. */');
-replace("password:f.elements.password.value}","password:f.elements.password.value,deviceLabel:f.elements.deviceLabel?.value||'Navegador nuevo'}");
 replace("csrf=state.csrf;$('#login')","csrf=state.csrf;cloudRecover();$('#login')");
 replace("csrf=state.csrf;cloudRecover();","csrf=state.csrf;catalogHydrate();cloudRecover();");
 replace("const views={inicio:home,","const views={clientes:catalogCustomersView,servicios:catalogServicesView,inicio:home,");
