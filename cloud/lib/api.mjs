@@ -463,10 +463,10 @@ export class Api{
    admin(this.user);
    requireThat(b.confirmed===true,'Comprueba que el código corresponde al teléfono que autorizas.');
 
-   const r=requireRow(await this.store.one("SELECT r.*,u.revision AS current_revision FROM device_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.state='pending' AND r.expires>? AND u.active=1",b.id,this.at),'Solicitud vencida o ya resuelta.');
+   const r=requireRow(await this.store.one("SELECT r.*,u.revision AS current_revision FROM device_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.state='pending' AND (r.expires=0 OR r.expires>?) AND u.active=1",b.id,this.at),'Solicitud vencida o ya resuelta.');
    requireThat(r.user_revision===r.current_revision,'El acceso cambió; solicita otra autorización.');
 
-   tx.guard("EXISTS(SELECT 1 FROM device_requests WHERE id=? AND state='pending' AND revision=? AND expires>?)",[r.id,r.revision,this.at]);
+   tx.guard("EXISTS(SELECT 1 FROM device_requests WHERE id=? AND state='pending' AND revision=? AND (expires=0 OR expires>?))",[r.id,r.revision,this.at]);
    tx.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND active=1 AND revision=?)',[r.user_id,r.user_revision]);
 
    const old=await this.store.one('SELECT id FROM devices WHERE user_id=? AND token_hash=?',r.user_id,r.token_hash),id=old?.id||r.id;
