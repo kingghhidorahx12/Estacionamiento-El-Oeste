@@ -1518,10 +1518,7 @@ function usersView() {
     heading(
       'ACCESOS DEL EQUIPO',
       'Personas y permisos',
-      'Cada persona conserva su historial. Eliminar un acceso conserva sus movimientos y pagos.',
-      `<button class="secondary" data-action="cloud-devices">
-        ${icon('shield')} Dispositivos
-      </button>`
+      'Cada persona conserva su historial. Eliminar un acceso conserva sus movimientos y pagos.'
     ) +
     `
     <div class="team-layout">
