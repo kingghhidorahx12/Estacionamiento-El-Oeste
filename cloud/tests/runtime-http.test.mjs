@@ -1,7 +1,7 @@
 
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {Miniflare,convertV4MiniflareOptions} from 'miniflare';import {hash} from '../lib/crypto.mjs';import {runtimeMigrationSql} from './helpers.mjs';
 
-test('full Worker in workerd: private owner setup, PIN, browser approval, concurrency and exactly one payment without external auth',async()=>{
+test('full Worker in workerd: private owner setup, PIN-only access, concurrency and exactly one payment without external auth',async()=>{
  const privateToken='c'.repeat(64),mf=new Miniflare(convertV4MiniflareOptions({name:'oeste-http',compatibilityDate:'2026-11-16',modules:true,script:readFileSync(new URL('../../build/cloud-worker/worker.js',import.meta.url),'utf8'),d1Databases:{DB:'runtime-http'},bindings:{DATA_KEY:'a'.repeat(64),REQUEST_KEY:'b'.repeat(64),BOOTSTRAP_HASH:await hash(privateToken),BOOTSTRAP_UNTIL:String(Date.now()+3600000),ENVIRONMENT:'staging',METRICS:'safe'}}));
  try{
   const db=await mf.getD1Database('DB');
@@ -21,20 +21,13 @@ test('full Worker in workerd: private owner setup, PIN, browser approval, concur
 
   const owner=await call('login',{cookie:setup.cookie,body:{name:'OwnerCase',password:'65432198'}});
   assert.equal(owner.status,200,JSON.stringify(owner.data));
-  const ownerAuth={cookie:setup.cookie+'; '+owner.cookie,csrf:owner.data.csrf};
-  assert.equal((await call('state',{cookie:owner.cookie})).status,401);
+  const ownerAuth={cookie:owner.cookie,csrf:owner.data.csrf};
+  assert.equal((await call('state',{cookie:owner.cookie})).status,200);
   assert.equal((await call('users',{...ownerAuth,body:{name:'EmpleadoUno',password:'98765432',role:'employee'}})).status,200);
 
-  const pending=await call('login',{body:{name:'EmpleadoUno',password:'98765432'}});
-  assert.equal(pending.status,202);
-  assert.equal((await call('state',{cookie:pending.cookie})).status,401);
-  const requested=(await call('devices',ownerAuth)).data.requests.find(r=>r.code===pending.data.requestCode);
-  assert.ok(requested);
-  assert.equal((await call('device-approve',{...ownerAuth,body:{id:requested.id,confirmed:true}})).status,200);
-
-  const employee=await call('login',{cookie:pending.cookie,body:{name:'EmpleadoUno',password:'98765432'}});
+  const employee=await call('login',{body:{name:'EmpleadoUno',password:'98765432'}});
   assert.equal(employee.status,200);
-  const auth={cookie:pending.cookie+'; '+employee.cookie,csrf:employee.data.csrf};
+  const auth={cookie:employee.cookie,csrf:employee.data.csrf};
   console.log('HTTP workerd setup/login wall ms, not cloud CPU:',Math.round(setup.wallMs),Math.round(owner.wallMs),Math.round(employee.wallMs));
 
   assert.equal((await call('cards',auth)).status,403);
@@ -54,7 +47,7 @@ test('full Worker in workerd: private owner setup, PIN, browser approval, concur
   const tokens=JSON.stringify((await db.prepare('SELECT id,token_hash FROM cards ORDER BY id').all()).results);
   const preview=(await call('delivery-status',ownerAuth)).data;
   assert.equal(preview.allowed,true);
-  assert.equal((await call('devices',ownerAuth)).data.devices.filter(d=>d.current).length,1);
+  assert.equal((await call('devices',ownerAuth)).status,404);
 
   const resetBody={snapshot:preview.snapshot,confirmed:true,confirmation:'LIMPIAR',pin:'65432198'},resetKey=crypto.randomUUID();
   assert.equal((await call('delivery-reset',{...ownerAuth,key:resetKey,body:resetBody})).status,200);
