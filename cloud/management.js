@@ -12,9 +12,30 @@ function deviceItem(d){
  const active=d.state==='active',status={revoked:'Retirado',expired:'Vencido',inactive:'Usuario inactivo'};
  return `<section class="device-item"><div><b>${esc(d.label)}</b>${d.current?'<span class="device-current">Este navegador</span>':''}<p>${esc(d.name)} <span class="muted">· ${esc(d.login)}</span></p><small>Autorizado: ${dateTime(d.created)}<br>Referencia ${esc(d.id.slice(0,8))}${active?'':' · '+esc(status[d.state]||d.state)}</small></div>${active?`<div class="device-actions"><button class="secondary" data-management="rename-device" data-id="${esc(d.id)}" data-label="${esc(d.label)}">Cambiar nombre</button>${d.current?'':`<button class="ghost" data-management="revoke-device" data-id="${esc(d.id)}" data-label="${esc(d.label)}">Retirar acceso</button>`}</div>`:''}</section>`;
 }
+let cloudDeviceRefreshTimer=null;
+function cloudPendingRequests(requests){return requests.length?requests.map(r=>`<section class="device-item"><div><b class="approval-code">${esc(r.code)}</b><p>${esc(r.name)} · ${esc(r.label)}</p><small>${r.expires===0?'Sin vencimiento · hasta aprobar o rechazar':'Vence: '+dateTime(r.expires)}</small></div><div class="device-actions"><button class="primary" data-management="approve-device" data-id="${esc(r.id)}" data-code="${esc(r.code)}" data-label="${esc(r.label)}">Autorizar</button><button class="ghost" data-management="deny-device" data-id="${esc(r.id)}">Rechazar</button></div></section>`).join(''):'<p class="muted gap-top">No hay solicitudes pendientes. Cuando el nuevo dispositivo intente entrar, aparecerá aquí.</p>';}
 async function cloudDeviceManager(){
  const result=await request('devices'),active=result.devices.filter(d=>d.state==='active'),past=result.devices.filter(d=>d.state!=='active');
- openModal('Dispositivos autorizados',`<div id="device-manager"><section class="device-guide"><h3>Autorizar un dispositivo nuevo</h3><ol><li>Abre El Oeste en el nuevo dispositivo e ingresa con su usuario y PIN.</li><li>Busca aquí la solicitud y comprueba que su código coincide.</li></ol><button class="secondary" data-management="devices-refresh">${icon('refresh')} Actualizar solicitudes</button></section><div class="section-heading"><h3>Solicitudes pendientes <span class="count">${result.requests.length}</span></h3></div>${result.requests.length?result.requests.map(r=>`<section class="device-item"><div><b class="approval-code">${esc(r.code)}</b><p>${esc(r.name)} · ${esc(r.label)}</p><small>${r.expires===0?'Sin vencimiento · hasta aprobar o rechazar':'Vence: '+dateTime(r.expires)}</small></div><div class="device-actions"><button class="primary" data-management="approve-device" data-id="${esc(r.id)}" data-code="${esc(r.code)}" data-label="${esc(r.label)}">Autorizar</button><button class="ghost" data-management="deny-device" data-id="${esc(r.id)}">Rechazar</button></div></section>`).join(''):'<p class="muted gap-top">No hay solicitudes pendientes. Cuando el nuevo dispositivo intente entrar, aparecerá aquí.</p>'}<h3 class="gap-top">Accesos vigentes</h3>${active.map(deviceItem).join('')||'<p class="muted gap-top">No hay accesos vigentes.</p>'}${past.length?`<details class="gap-top"><summary>Accesos retirados o vencidos (${past.length})</summary>${past.map(deviceItem).join('')}</details>`:''}</div>`);
+ openModal('Dispositivos autorizados',`<div id="device-manager"><section class="device-guide"><h3>Autorizar un dispositivo nuevo</h3><ol><li>Abre El Oeste en el nuevo dispositivo e ingresa con su usuario y PIN.</li><li>Busca aquí la solicitud y comprueba que su código coincide.</li></ol><button class="secondary" data-management="devices-refresh">${icon('refresh')} Actualizar solicitudes</button></section><div class="section-heading"><h3>Solicitudes pendientes <span id="device-pending-count" class="count">${result.requests.length}</span></h3></div><div id="device-pending-list">${cloudPendingRequests(result.requests)}</div><h3 class="gap-top">Accesos vigentes</h3>${active.map(deviceItem).join('')||'<p class="muted gap-top">No hay accesos vigentes.</p>'}${past.length?`<details class="gap-top"><summary>Accesos retirados o vencidos (${past.length})</summary>${past.map(deviceItem).join('')}</details>`:''}</div>`);
+ const pending=document.getElementById('device-pending-list');
+ if(pending)pending.dataset.signature=JSON.stringify(result.requests);
+ if(cloudDeviceRefreshTimer)clearInterval(cloudDeviceRefreshTimer);
+ cloudDeviceRefreshTimer=setInterval(async()=>{
+  const list=document.getElementById('device-pending-list'),modal=document.getElementById('modal');
+  if(!list||!modal||!modal.open){clearInterval(cloudDeviceRefreshTimer);cloudDeviceRefreshTimer=null;return;}
+  if(document.hidden)return;
+  try{
+   const next=await request('devices');
+   if(!list.isConnected)return;
+   const signature=JSON.stringify(next.requests);
+   if(list.dataset.signature!==signature){
+    list.innerHTML=cloudPendingRequests(next.requests);
+    list.dataset.signature=signature;
+   }
+   const count=document.getElementById('device-pending-count');
+   if(count)count.textContent=String(next.requests.length);
+  }catch{}
+ },12000);
 }
 function cloudDeleteUser(id){
  const u=state.users.find(u=>u.id===id);if(!u||u.name===state.login)return;
