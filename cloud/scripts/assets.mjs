@@ -5,7 +5,7 @@ if(!out.startsWith(resolve(root,'build')+'/')&&!out.startsWith(resolve(root,'bui
 await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});await cp(resolve(root,'web'),out,{recursive:true});
 // Connection onboarding belongs only to the historical Android server.
 for(const file of ['connect.html','connect.js','connect.css','vehicle-vision.js'])await rm(resolve(out,file),{force:true});
-let html=await readFile(resolve(out,'index.html'),'utf8');html=html.replace('<script src="/vendor/jsQR.js"','<script src="/compat.js"></script><script src="/vendor/jsQR.js"').replace('<script src="/app.js"','<script src="/cloud-client.js" defer></script><script src="/app.js"').replace('</head>','<link rel="stylesheet" href="/cloud.css"></head>').replace('Usa tu usuario y PIN personal.','Usa tu usuario y PIN personal.').replace('<p id="login-error"','<p id="cloud-device-approval" class="note" hidden></p><p id="login-error"').replace('Conéctate al Wi-Fi del estacionamiento.<br>La tablet debe estar encendida y el servidor activo.','Puedes usar Wi-Fi o datos móviles. La operación requiere conexión con el servidor.').replace('Sin conexión con la tablet. Comprueba el Wi-Fi y el servidor local. Los movimientos no se confirman hasta reconectar.','Sin conexión. Reconecta con Wi-Fi o datos móviles; no se confirman movimientos hasta consultar el servidor.').replace('Servidor local · MXN','Servidor Cloudflare · MXN');
+let html=await readFile(resolve(out,'index.html'),'utf8');html=html.replace('<script src="/vendor/jsQR.js"','<script src="/compat.js"></script><script src="/vendor/jsQR.js"').replace('<script src="/app.js"','<script src="/cloud-client.js" defer></script><script src="/app.js"').replace('</head>','<link rel="stylesheet" href="/cloud.css"><link rel="stylesheet" href="/legacy-dialog.css"></head>').replace('Usa tu usuario y PIN personal.','Usa tu usuario y PIN personal.').replace('<p id="login-error"','<p id="cloud-device-approval" class="note" hidden></p><p id="login-error"').replace('Conéctate al Wi-Fi del estacionamiento.<br>La tablet debe estar encendida y el servidor activo.','Puedes usar Wi-Fi o datos móviles. La operación requiere conexión con el servidor.').replace('Sin conexión con la tablet. Comprueba el Wi-Fi y el servidor local. Los movimientos no se confirman hasta reconectar.','Sin conexión. Reconecta con Wi-Fi o datos móviles; no se confirman movimientos hasta consultar el servidor.').replace('Servidor local · MXN','Servidor Cloudflare · MXN');
 // Cloud owns one ordered stylesheet; Android keeps the historical styles.
 html=html.replace('<link rel="stylesheet" href="/style.css">','').replace('<link rel="stylesheet" href="/atelier.css">','').replace('<link rel="stylesheet" href="/cards-print.css">','').replace('<link rel="stylesheet" href="/cloud.css">','<link rel="stylesheet" href="/cloud.css"><link rel="stylesheet" href="/cards-print.css">')
  .replace('content="#102d48"','content="#244743"').replace('Operación local','El Oeste · Estacionamiento')
@@ -17,6 +17,7 @@ html=html.replace('<link rel="stylesheet" href="/style.css">','').replace('<link
 html=html.replace('<p id="cloud-device-approval"','<details class="gap-top"><summary>Nombrar este dispositivo · opcional</summary><label class="gap-top">Nombre del dispositivo<input name="deviceLabel" minlength="3" maxlength="80" placeholder="Ej. Celular de recepción" autocomplete="off"></label></details><p id="cloud-device-approval"');
 await writeFile(resolve(out,'index.html'),html);await writeFile(resolve(out,'cloud-client.js'),(await readFile(resolve(root,'cloud/client.js'),'utf8'))+'\n'+(await readFile(resolve(root,'cloud/management.js'),'utf8'))+'\n'+(await readFile(resolve(root,'cloud/app-update.js'),'utf8')));await cp(resolve(root,'cloud/style.css'),resolve(out,'cloud.css'));await cp(resolve(root,'cloud/ocr.js'),resolve(out,'ocr.js'));
 await cp(resolve(root,'cloud/compat.js'),resolve(out,'compat.js'));
+await cp(resolve(root,'cloud/legacy-dialog.css'),resolve(out,'legacy-dialog.css'));
 const manifest=JSON.parse(await readFile(resolve(out,'manifest.webmanifest'),'utf8'));
 manifest.theme_color='#244743';manifest.background_color='#f2eee4';
 await writeFile(resolve(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
@@ -76,7 +77,7 @@ await writeFile(resolve(out,'app.js'),app);
  // Chrome 64 supports async/await but not optional chaining and newer syntax.
 for(const file of ['cloud-client.js','app.js','ocr.js','cards.js','peripherals.js','vehicle.js','options.js','icons.js']){
  const path=resolve(out,file),source=await readFile(path,'utf8');
- const {code}=await transform(source,{target:'chrome64',charset:'utf8',sourcefile:file});
+ const {code}=await transform(source,{target:['chrome64','safari12'],charset:'utf8',sourcefile:file});
  await writeFile(path,code);
 }
 
@@ -87,7 +88,7 @@ const version=digest.digest('hex').slice(0,16);
 html=html.replace('<html lang="es-MX"','<html lang="es-MX" data-cloud-version="'+version+'"').replace(/(src|href)="(\/[^/"?]+\.(?:js|css))"/g,(_,attr,path)=>attr+'="'+path+'?v='+version+'"');
 await writeFile(resolve(out,'index.html'),html);
 const shell=JSON.parse((await readFile(resolve(root,'web/sw.js'),'utf8')).match(/const FILES=(\[[^;]+\]);/)[1].replaceAll("'",'"'));
-const cached=['/compat.js','/cloud-client.js','/cloud.css',...shell].map(path=>/^\/[^/]+\.(js|css)$/.test(path)?path+'?v='+version:path);
+const cached=['/compat.js','/cloud-client.js','/cloud.css','/legacy-dialog.css',...shell].map(path=>/^\/[^/]+\.(js|css)$/.test(path)?path+'?v='+version:path);
 const sw=(await readFile(resolve(root,'cloud/sw.js'),'utf8')).replace('__CLOUD_VERSION__',version).replace('__CLOUD_FILES__',JSON.stringify(cached));
 await writeFile(resolve(out,'sw.js'),sw);
 console.log('Cloud assets prepared from existing web UI; no credentials, production QR, data or Android distribution changes.');
