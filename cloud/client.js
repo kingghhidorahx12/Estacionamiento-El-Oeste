@@ -23,10 +23,8 @@ async function cloudRequest(path,body){
  catch(error){cloudConnection(false);if(key){try{const result=await cloudStatus(key);if(result.found){cloudForget(key);return result.result;}}catch{}}throw new Error('Resultado sin confirmar. Consulta la operación al reconectar; no registres otro cobro para el mismo servicio.');}
  if(response.status>=500){cloudConnection(false);if(key){try{const result=await cloudStatus(key);if(result.found){cloudForget(key);return result.result;}}catch{}}throw new Error(data.error||'Resultado sin confirmar.');}
  if(key&&response.status!==401&&data.code!=='CSRF')cloudForget(key);
- if(response.status===401&&path!=='login'&&data.code!=='CREDENTIALS'){showLogin();throw new Error(data.code==='ACCESS_REQUIRED'?'Vuelve a autorizar este navegador con tu correo de acceso. Recarga la página.':'La sesión terminó. Ingresa de nuevo.');}
- if(path==='login'&&data.needsApproval){const box=document.querySelector('#cloud-device-approval');if(box){box.hidden=false;box.textContent='Código '+data.requestCode+' · Pide al administrador autorizarlo desde Equipo → Dispositivos. Después pulsa Entrar de nuevo.';}throw new Error(data.message);}
+ if(response.status===401&&path!=='login'&&data.code!=='CREDENTIALS'){showLogin();throw new Error('La sesión terminó. Ingresa de nuevo.');}
  if(!response.ok)throw Object.assign(new Error(data.error||'No se pudo completar la operación.'),{code:data.code,status:response.status});
- if(path==='login'){const box=document.querySelector('#cloud-device-approval');if(box)box.hidden=true;}
  // Only a fresh state response makes displayed financial information current.
  if(path==='state')cloudConnection(true);return data;
 }
@@ -48,7 +46,6 @@ async function cloudRecover(){
  }finally{cloudRecovering=false;}
 }
 function cloudUserFields(){return '<input name="identity" type="hidden">';}
-async function cloudDevices(){return cloudDeviceManager();}
 async function cloudMaybeSetup(){
  if(!location.hash.startsWith('#setup='))return;const token=location.hash.slice(7);history.replaceState(null,'',location.pathname);document.querySelector('#login').hidden=false;
  const status=await fetch('/api/setup-status',{cache:'no-store'}).then(r=>r.json()),first=status.mode==='new',original=document.querySelector('#login-form'),form=document.createElement('form');original.hidden=true;form.className='login-form';form.id='cloud-setup-form';form.innerHTML='<span class="section-index">EL OESTE · ACCESO PRIVADO</span><h2>'+(first?'Prepara tu acceso':'Autoriza este navegador')+'</h2><p class="note">'+(first?'Configuración inicial del acceso. No traslada datos ni sustituye los códigos de la tablet.':'Usa el administrador existente. Conservamos sus datos, PIN, pagos y tarjetas.')+'</p><label>Usuario administrador<input name="name" required pattern="[a-zA-Z0-9._-]{3,40}" maxlength="40" autocomplete="username"></label><label>'+ (first?'Elige tu PIN':'Tu PIN')+'<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" required autocomplete="'+(first?'new-password':'current-password')+'"></label>'+(first?'<label>Repite tu PIN<input name="repeat" type="password" inputmode="numeric" pattern="[0-9]{6,12}" required autocomplete="new-password"></label><label class="checkbox-row gap-top"><input name="empty" type="checkbox" required><span>Confirmo que es una instalación nueva, sin datos anteriores que importar.</span></label>':'')+'<p class="error" role="alert"></p><button type="submit" class="primary gap-top">'+(first?'Crear mi acceso':'Autorizar navegador')+'</button>';original.after(form);
