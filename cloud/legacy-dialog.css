@@ -1,0 +1,9 @@
+/* Safari/iOS <15.4: fallback modal with a real blocking backdrop. */
+.legacy-dialog-backdrop { display:none; position:fixed; inset:0; z-index:9998; background:rgba(10,27,25,.72); }
+.legacy-dialog-backdrop.active { display:block; }
+dialog.legacy-modal[open] {
+ display:block; position:fixed; z-index:9999; box-sizing:border-box;
+ top:50%; left:50%; right:auto; bottom:auto; transform:translate(-50%,-50%);
+ max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); overflow:auto;
+ margin:0; background:#fffdf7; color:#203c39;
+}
