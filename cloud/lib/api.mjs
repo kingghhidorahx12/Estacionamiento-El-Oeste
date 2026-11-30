@@ -3,7 +3,7 @@ import {Fault,requireThat,CAPACITY,defaults,validateConfig,vehicle,reason,amount
 import {random,hash,password,seal,open,validPin,encryptBackup} from './crypto.mjs';
 import {Transaction} from './store.mjs';
 import {admin,verifyAccount} from './auth.mjs';
-import {devices,deliveryStatus,manage} from './management.mjs';
+import {deliveryStatus,manage} from './management.mjs';
 import {catalogConfig,pricing,snapshotService,validateCatalog} from './catalog.mjs';
 import {catalogState,catalogRead,catalogWrite,eventsFor} from './catalog-api.mjs';
 
@@ -90,7 +90,6 @@ export class Api{
   if(path==='config-history'){admin(this.user);return {versions:await this.store.all('SELECT * FROM settings ORDER BY version DESC LIMIT 100')};}
   if(path==='peripherals'){admin(this.user);return {deployment:'cloud',supported:false,browserPrint:true,message:'Imprime desde el navegador mediante una impresora disponible en este teléfono o computadora. USB y ESC/POS de red requieren un puente local opcional; Cloudflare no los controla.'};}
   if(path==='application'){admin(this.user);return {supported:false,deployment:'cloud',version:'cloud-1',message:'La aplicación se actualiza en el servidor. Recarga para obtener la versión publicada.'};}
-  if(path==='devices')return devices(this);
   if(path==='delivery-status')return deliveryStatus(this);
 
   if(path==='receipt'){
@@ -145,9 +144,7 @@ export class Api{
  async write(path,b,key,fp){
   let tx=this.tx(key,fp,path,{ok:true});this.guardUser(tx);
 
-  if(this.user.device_id){
-   tx.guard("EXISTS(SELECT 1 FROM sessions s JOIN devices d ON d.id=s.device_id WHERE s.token=? AND s.user_id=? AND s.expires>? AND d.id=? AND d.user_id=s.user_id AND d.state='active' AND d.expires>?)",[this.user.session_token,this.user.id,this.at,this.user.device_id,this.at]);
-  }
+  tx.guard("EXISTS(SELECT 1 FROM sessions WHERE token=? AND user_id=? AND expires>?)",[this.user.session_token,this.user.id,this.at]);
 
   const epoch=(await this.store.one("SELECT value FROM meta WHERE id='operationEpoch'"))?.value||'0';
   requireThat((this.epoch??'0')===epoch,'La aplicación cambió desde que abriste esta pantalla. Recarga antes de continuar.',409,'STALE_STATE');
@@ -156,7 +153,7 @@ export class Api{
   const authority=this.env.ENVIRONMENT==='staging'?'cloud-test':'cloud-active';
   if(!['backup','print-receipt'].includes(path))tx.guard("EXISTS(SELECT 1 FROM meta WHERE id='authority' AND value=?)",[authority]);
 
-  if(['user-delete','device-rename','device-deny','delivery-reset'].includes(path))return manage(this,path,b,tx);
+  if(['user-delete','delivery-reset'].includes(path))return manage(this,path,b,tx);
   if(path==='entry'){
    const setting=await this.config(),c=parse(setting.body);if(c.catalog&&b.service?.mode!=='monthly'){
     const serviceId=b.service?.wash?'wash_'+b.service.wash:b.service?.mode==='temporary'?c.catalog.overdueShortId:b.service?.mode==='hourly'?'hourly':b.service?.mode==='free'?'free':null;
@@ -448,35 +445,6 @@ export class Api{
   }
 
   if(path==='restore')throw new Fault('La restauración cloud se verifica primero en una D1 vacía mediante el procedimiento de recuperación; no sobrescribe cobros desde el navegador.',409,'CONTROLLED_RESTORE');
-
-  if(path==='device-revoke'){
-   admin(this.user);
-   const why=reason(b),device=requireRow(await this.store.one('SELECT id,revision FROM devices WHERE id=?',b.id),'Teléfono desconocido.');
-   tx.guard('EXISTS(SELECT 1 FROM devices WHERE id=? AND revision=?)',[device.id,device.revision]);
-   tx.write(`UPDATE devices SET state='revoked',revision=revision+1 WHERE id=? AND ${tx.exists()}`,[device.id]);
-   tx.write(`DELETE FROM sessions WHERE device_id=? AND ${tx.exists()}`,[device.id]);
-   tx.audit('device_revoked',device.id,{reason:why});
-   return tx.commit();
-  }
-
-  if(path==='device-approve'){
-   admin(this.user);
-   requireThat(b.confirmed===true,'Comprueba que el código corresponde al teléfono que autorizas.');
-
-   const r=requireRow(await this.store.one("SELECT r.*,u.revision AS current_revision FROM device_requests r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.state='pending' AND (r.expires=0 OR r.expires>?) AND u.active=1",b.id,this.at),'Solicitud vencida o ya resuelta.');
-   requireThat(r.user_revision===r.current_revision,'El acceso cambió; solicita otra autorización.');
-
-   tx.guard("EXISTS(SELECT 1 FROM device_requests WHERE id=? AND state='pending' AND revision=? AND (expires=0 OR expires>?))",[r.id,r.revision,this.at]);
-   tx.guard('EXISTS(SELECT 1 FROM users WHERE id=? AND active=1 AND revision=?)',[r.user_id,r.user_revision]);
-
-   const old=await this.store.one('SELECT id FROM devices WHERE user_id=? AND token_hash=?',r.user_id,r.token_hash),id=old?.id||r.id;
-
-   tx.write(`INSERT INTO devices(id,user_id,token_hash,label,approved_by,created,expires,user_revision) SELECT ?,?,?,?,?,?,?,? WHERE ${tx.exists()} ON CONFLICT(user_id,token_hash) DO UPDATE SET label=excluded.label,approved_by=excluded.approved_by,created=excluded.created,expires=excluded.expires,user_revision=devices.revision+1`,[id,r.user_id,r.token_hash,r.label,this.user.id,this.at,this.at+31536000000,r.user_revision]);
-
-   tx.write(`UPDATE device_requests SET state='approved',revision=revision+1 WHERE id=? AND ${tx.exists()}`,[r.id]);
-   tx.audit('device_approved',id,{user:r.user_id,label:r.label,code:r.code});
-   return tx.commit();
-  }
 
   if(path==='print-receipt'){
    const receipt=await this.read('receipt',new URLSearchParams({id:b.id}));
