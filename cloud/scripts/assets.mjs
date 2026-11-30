@@ -1,4 +1,5 @@
 import {cp,mkdir,readFile,writeFile,rm,readdir} from 'node:fs/promises';import {resolve,dirname} from 'node:path';import {fileURLToPath} from 'node:url';import {createHash} from 'node:crypto';
+import {transform} from 'esbuild';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..'),out=resolve(root,'build/cloud-assets');
 if(!out.startsWith(resolve(root,'build')+'/')&&!out.startsWith(resolve(root,'build')+'\\'))throw new Error('Output outside project build directory');
 await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});await cp(resolve(root,'web'),out,{recursive:true});
@@ -71,6 +72,14 @@ for(const name of ['heading','empty','home','renderVehicles','adminView','entryV
 replace("if(!location.hash.startsWith('#setup='))refresh();",()=>ui+"\nif(!location.hash.startsWith('#setup='))refresh();");
 app=app.replaceAll('Servidor de prueba','Aplicación');
 await writeFile(resolve(out,'app.js'),app);
+ // Transpile FIRST-PARTY browser scripts without bundling or changing shared globals.
+ // Chrome 64 supports async/await but not optional chaining and newer syntax.
+for(const file of ['cloud-client.js','app.js','ocr.js','cards.js','peripherals.js','vehicle.js','options.js','icons.js']){
+ const path=resolve(out,file),source=await readFile(path,'utf8');
+ const {code}=await transform(source,{target:'chrome64',charset:'utf8',sourcefile:file});
+ await writeFile(path,code);
+}
+
 async function files(dir){const result=[];for(const e of await readdir(dir,{withFileTypes:true}))e.isDirectory()?result.push(...await files(resolve(dir,e.name))):result.push(resolve(dir,e.name));return result;}
 const digest=createHash('sha256');for(const file of (await files(out)).sort())if(file!==resolve(out,'sw.js'))digest.update(file.slice(out.length)).update(await readFile(file));
 digest.update(await readFile(resolve(root,'cloud/sw.js')));
