@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createWorker} from '../worker.mjs';import {SqliteD1,seed} from './helpers.mjs';
 async function fixture(){
- const db=new SqliteD1(),f=await seed(db),env={...f.env},worker=createWorker({clock:()=>f.at}),auth={};
+ const db=new SqliteD1(),f=await seed(db),env={...f.env},auth={};let now=f.at;const worker=createWorker({clock:()=>now});
  await db.prepare("INSERT INTO meta VALUES('sourceKind','synthetic')").run();
  async function call(path,{actor='owner',body,key=crypto.randomUUID(),device,epoch,csrf,origin='https://oeste.test'}={}){
   const user=f.users.find(u=>u.id===actor),credentials=auth[actor]||{},headers={Cookie:[credentials.token,device===null?'':'__Host-oeste-device='+(device||user.deviceToken)].filter(Boolean).join('; '),'CF-Connecting-IP':'192.0.2.1'};
@@ -10,7 +10,7 @@ async function fixture(){
   return {status:r.status,data:await r.json(),cookie:r.headers.getSetCookie().map(x=>x.split(';')[0]).join('; ')};
  }
  async function login(actor='owner',options={}){const u=f.users.find(u=>u.id===actor),r=await call('login',{actor,body:{name:u.name,password:'65432198',deviceLabel:'Celular de recepción'},...options});if(r.status===200)auth[actor]={token:r.cookie,csrf:r.data.csrf};return r;}
- await login();return {...f,db,env,auth,call,login,close:()=>db.db.close()};
+ await login();return {...f,db,env,auth,call,login,setNow:value=>{now=value;},close:()=>db.db.close()};
 }
 async function visit(f,card=1,actor='owner'){return (await f.call('entry',{actor,body:{card,vehicle:{plate:'PRUEBA'+card},service:{mode:'hourly'}}})).data;}
 test('device administration identifies the current browser, approves distinct tokens, renames and denies requests',async()=>{const f=await fixture();try{
@@ -58,3 +58,25 @@ test('cleanup requires admin, CSRF, PIN, confirmation, a fresh preview and expli
  f.db.db.exec("UPDATE meta SET value='real' WHERE id='sourceKind'");assert.equal((await f.call('delivery-status')).data.allowed,false);assert.equal((await f.call('delivery-reset',{body})).data.code,'RESET_UNAVAILABLE');
  f.db.db.exec("UPDATE meta SET value='synthetic' WHERE id='sourceKind'");f.env.ENVIRONMENT='production';assert.equal((await f.call('delivery-status')).data.allowed,false);assert.equal((await f.call('delivery-reset',{body})).data.code,'RESET_UNAVAILABLE');assert.equal(f.db.db.prepare('SELECT count(*) n FROM stays').get().n,2);
  }finally{f.close();}});
+
+test('requests stay pending beyond 15 minutes and still require explicit admin approval',async()=>{
+ const f=await fixture();
+ try{
+  const first=await f.login('employee',{device:null});
+  assert.equal(first.status,202);
+  const before=(await f.call('devices')).data.requests.find(x=>x.code===first.data.requestCode);
+  assert.ok(before);
+  assert.equal(before.expires,0,'new requests have no automatic expiry');
+
+  f.setNow(f.at+16*60*1000);
+  const later=(await f.call('devices')).data.requests.find(x=>x.id===before.id);
+  assert.ok(later,'the admin can still view the pending request after 15 minutes');
+  const cookie=first.cookie.match(/__Host-oeste-device=([a-f0-9]{64})/);
+  assert.ok(cookie);
+  const retry=await f.login('employee',{device:cookie[1]});
+  assert.equal(retry.status,202);
+  assert.equal(retry.data.requestCode,first.data.requestCode,'retry reuses the original request');
+  assert.equal((await f.call('device-approve',{body:{id:before.id,confirmed:true}})).status,200);
+  assert.equal((await f.call('devices')).data.requests.some(x=>x.id===before.id),false);
+ }finally{f.close();}
+});
