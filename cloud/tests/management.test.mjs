@@ -13,13 +13,15 @@ async function fixture(){
  await login();return {...f,db,env,auth,call,login,setNow:value=>{now=value;},close:()=>db.db.close()};
 }
 async function visit(f,card=1,actor='owner'){return (await f.call('entry',{actor,body:{card,vehicle:{plate:'PRUEBA'+card},service:{mode:'hourly'}}})).data;}
-test('device administration identifies the current browser, approves distinct tokens, renames and denies requests',async()=>{const f=await fixture();try{
- const p=await f.login('owner',{device:null});assert.equal(p.status,202);const initial=(await f.call('devices')).data;assert.equal(initial.devices.filter(d=>d.current).length,1);const r=initial.requests.find(r=>r.code===p.data.requestCode);assert.ok(r);
- assert.equal((await f.call('device-approve',{body:{id:r.id,confirmed:true}})).status,200);
- const list=(await f.call('devices')).data;assert.equal(list.devices.filter(d=>d.current).length,1);assert.equal(list.devices.filter(d=>d.login==='ownercase').length,2);assert.ok(!JSON.stringify(list).includes('token_hash'));
- assert.equal((await f.call('device-rename',{body:{id:r.id,label:'Celular del cliente'}})).status,200);assert.equal((await f.call('devices')).data.devices.find(d=>d.id===r.id).label,'Celular del cliente');
- const pending=await f.login('employee',{device:null}),req=(await f.call('devices')).data.requests.find(r=>r.code===pending.data.requestCode);assert.equal((await f.call('device-deny',{body:{id:req.id}})).status,200);assert.equal((await f.call('device-approve',{body:{id:req.id,confirmed:true}})).status,409);
- await f.login('employee');assert.equal((await f.call('devices',{actor:'employee'})).status,403);assert.equal((await f.call('device-rename',{actor:'employee',body:{id:r.id,label:'No permitido'}})).status,403);
+test('authorized users can open new sessions without registering phones, and device administration is retired',async()=>{const f=await fixture();try{
+ const owner=await f.login('owner',{device:null});assert.equal(owner.status,200);
+ assert.equal((await f.call('state',{device:null})).status,200);
+ const employee=await f.login('employee',{device:null});assert.equal(employee.status,200);
+ assert.equal((await f.call('state',{actor:'employee',device:null})).status,200);
+ assert.equal((await f.call('devices')).status,404);
+ assert.equal((await f.call('device-rename',{body:{id:'device-owner',label:'Old'}})).status,404);
+ assert.equal((await f.call('device-approve',{body:{id:'device-owner',confirmed:true}})).status,404);
+ assert.equal(f.db.db.prepare('SELECT count(*) n FROM device_requests').get().n,0);
  }finally{f.close();}});
 test('deleting an employee revokes sessions and pending requests while preserving payments, identity and audit',async()=>{const f=await fixture();try{
  await f.login('employee');const s=await visit(f,1,'employee');await f.call('checkout',{actor:'employee',body:{id:s.id,expectedTotal:1000,paymentConfirmed:true,vehicleConfirmed:true}});await f.login('employee',{device:null});
@@ -59,24 +61,13 @@ test('cleanup requires admin, CSRF, PIN, confirmation, a fresh preview and expli
  f.db.db.exec("UPDATE meta SET value='synthetic' WHERE id='sourceKind'");f.env.ENVIRONMENT='production';assert.equal((await f.call('delivery-status')).data.allowed,false);assert.equal((await f.call('delivery-reset',{body})).data.code,'RESET_UNAVAILABLE');assert.equal(f.db.db.prepare('SELECT count(*) n FROM stays').get().n,2);
  }finally{f.close();}});
 
-test('requests stay pending beyond 15 minutes and still require explicit admin approval',async()=>{
- const f=await fixture();
- try{
-  const first=await f.login('employee',{device:null});
-  assert.equal(first.status,202);
-  const before=(await f.call('devices')).data.requests.find(x=>x.code===first.data.requestCode);
-  assert.ok(before);
-  assert.equal(before.expires,0,'new requests have no automatic expiry');
-
+test('fresh phone sessions remain valid after 16 minutes without pending approvals',async()=>{
+ const f=await fixture();try{
+  const first=await f.login('employee',{device:null});assert.equal(first.status,200);
+  assert.equal((await f.call('state',{actor:'employee',device:null})).status,200);
   f.setNow(f.at+16*60*1000);
-  const later=(await f.call('devices')).data.requests.find(x=>x.id===before.id);
-  assert.ok(later,'the admin can still view the pending request after 15 minutes');
-  const cookie=first.cookie.match(/__Host-oeste-device=([a-f0-9]{64})/);
-  assert.ok(cookie);
-  const retry=await f.login('employee',{device:cookie[1]});
-  assert.equal(retry.status,202);
-  assert.equal(retry.data.requestCode,first.data.requestCode,'retry reuses the original request');
-  assert.equal((await f.call('device-approve',{body:{id:before.id,confirmed:true}})).status,200);
-  assert.equal((await f.call('devices')).data.requests.some(x=>x.id===before.id),false);
+  assert.equal((await f.call('state',{actor:'employee',device:null})).status,200);
+  const next=await f.login('employee',{device:null});assert.equal(next.status,200);
+  assert.equal(f.db.db.prepare('SELECT count(*) n FROM device_requests').get().n,0);
  }finally{f.close();}
 });
