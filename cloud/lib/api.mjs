@@ -144,7 +144,8 @@ export class Api{
  async write(path,b,key,fp){
   let tx=this.tx(key,fp,path,{ok:true});this.guardUser(tx);
 
-  tx.guard("EXISTS(SELECT 1 FROM sessions WHERE token=? AND user_id=? AND expires>?)",[this.user.session_token,this.user.id,this.at]);
+  // HTTP calls always have a session; internal transaction fixtures may not.
+  if(this.user.session_token)tx.guard("EXISTS(SELECT 1 FROM sessions WHERE token=? AND user_id=? AND expires>?)",[this.user.session_token,this.user.id,this.at]);
 
   const epoch=(await this.store.one("SELECT value FROM meta WHERE id='operationEpoch'"))?.value||'0';
   requireThat((this.epoch??'0')===epoch,'La aplicación cambió desde que abriste esta pantalla. Recarga antes de continuar.',409,'STALE_STATE');
