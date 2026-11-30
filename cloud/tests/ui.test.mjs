@@ -18,7 +18,8 @@ test('literal source is guarded before transpilation and final controllers compi
  const client=readFileSync(new URL('../../build/cloud-assets/cloud-client.js',import.meta.url),'utf8');
  new vm.Script(client);
  for(const name of ['entryView','checkoutView','adminView'])assert.equal((built.match(new RegExp('function '+name+'\\s*\\(','g'))||[]).length,1);
- for(const name of ['cloudDeviceManager','cloudRequest'])assert.equal((client.match(new RegExp('function '+name+'\\s*\\(','g'))||[]).length,1);
+ for(const name of ['cloudRequest','cloudDeleteUser','cloudApplication'])assert.equal((client.match(new RegExp('function '+name+'\\s*\\(','g'))||[]).length,1);
+  assert.equal((client.match(/function\s+cloudDeviceManager\s*\(/g)||[]).length,0,'Device authorization manager must not be included');
 });
 
 const extract=name=>historical.match(new RegExp('^(?:async )?function '+name+'\\([^]*?(?=\\n(?:async )?function )','m'))[0];
