@@ -9,6 +9,7 @@
     "deploy:staging": "npm run build && node scripts/wrangler.mjs deploy --env staging"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "miniflare": "5.20261116.0-beta",
     "wrangler": "4.163.0"
   },
