@@ -71,6 +71,12 @@ for(const name of ['heading','empty','home','renderVehicles','adminView','entryV
  app=app.slice(0,start)+app.slice(start+1+after+1);
 }
 replace("if(!location.hash.startsWith('#setup='))refresh();",()=>ui+"\nif(!location.hash.startsWith('#setup='))refresh();");
+// Verify literal insertion before transpilation, which intentionally rewrites syntax.
+// Keep this guard at build time so a malformed replacement can never be deployed.
+const originalUi=await readFile(resolve(root,'cloud/ui.js'),'utf8');
+if(!app.includes(originalUi))throw new Error('Build must not interpret dollar sequences as replacement patterns');
+const managementSource=await readFile(resolve(root,'cloud/management.js'),'utf8');
+if(!(await readFile(resolve(out,'cloud-client.js'),'utf8')).includes(managementSource))throw new Error('Management source was altered before transpilation');
 app=app.replaceAll('Servidor de prueba','Aplicación');
 await writeFile(resolve(out,'app.js'),app);
  // Transpile FIRST-PARTY browser scripts without bundling or changing shared globals.
