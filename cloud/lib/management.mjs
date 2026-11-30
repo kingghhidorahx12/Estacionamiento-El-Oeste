@@ -3,15 +3,6 @@ import {admin,verifyAccount} from './auth.mjs';
 import {requireThat} from './rules.mjs';
 import {fingerprint,equal,random,hash} from './crypto.mjs';
 
-export async function devices(api){
- admin(api.user);
- const rows=await api.store.all(`SELECT d.id,d.label,d.created,d.expires,d.state,u.display_name AS name,COALESCE(u.login_name,u.name) AS login,u.active
- FROM devices d JOIN users u ON u.id=d.user_id ORDER BY d.created DESC,d.id LIMIT 500`);
- return {devices:rows.map(d=>({...d,current:d.id===api.user.device_id,state:d.state!=='active'?'revoked':!d.active?'inactive':d.expires<=api.at?'expired':'active'})).sort((a,b)=>Number(b.current)-Number(a.current)),
- requests:await api.store.all(`SELECT r.id,r.code,r.label,r.created,r.expires,u.display_name AS name,COALESCE(u.login_name,u.name) AS login FROM device_requests r JOIN users u ON u.id=r.user_id
- WHERE r.state='pending' AND (r.expires=0 OR r.expires>?) AND u.active=1 AND u.deleted_at IS NULL AND r.user_revision=u.revision ORDER BY r.created DESC LIMIT 100`,api.at)};
-}
-
 const countExpressions={
  visits:'(SELECT count(*) FROM stays)',
  active:"(SELECT count(*) FROM stays WHERE state='active')",
@@ -64,26 +55,6 @@ export async function manage(api,path,b,tx){
   tx.write(`UPDATE devices SET state='revoked',revision=revision+1 WHERE user_id=? AND ${tx.exists()}`,[u.id]);
   tx.write(`UPDATE device_requests SET state='denied',revision=revision+1 WHERE user_id=? AND state='pending' AND ${tx.exists()}`,[u.id]);
   tx.audit('user_deleted',u.name,{role:u.role,historyPreserved:true});
-  return tx.commit();
- }
-
- if(path==='device-rename'){
-  const label=typeof b.label==='string'?b.label.trim():'';
-  requireThat(label.length>=3&&label.length<=80,'Nombre del dispositivo: de 3 a 80 caracteres.');
-  const d=await api.store.one('SELECT id,revision FROM devices WHERE id=?',b.id);
-  requireThat(d,'Dispositivo desconocido.',409);
-  tx.guard('EXISTS(SELECT 1 FROM devices WHERE id=? AND revision=?)',[d.id,d.revision]);
-  tx.write(`UPDATE devices SET label=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[label,d.id]);
-  tx.audit('device_renamed',d.id,{label});
-  return tx.commit();
- }
-
- if(path==='device-deny'){
-  const r=await api.store.one("SELECT id,revision FROM device_requests WHERE id=? AND state='pending' AND (expires=0 OR expires>?)",b.id,api.at);
-  requireThat(r,'La solicitud venció o ya fue resuelta.',409);
-  tx.guard("EXISTS(SELECT 1 FROM device_requests WHERE id=? AND state='pending' AND revision=? AND expires>?)",[r.id,r.revision,api.at]);
-  tx.write(`UPDATE device_requests SET state='denied',revision=revision+1 WHERE id=? AND ${tx.exists()}`,[r.id]);
-  tx.audit('device_denied',r.id,{});
   return tx.commit();
  }
 
