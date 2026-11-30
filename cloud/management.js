@@ -10,7 +10,7 @@ function managementForm(id,run){
 function managementActions(label,body,cancelTab=''){return '<div class="modal-actions"><button class="secondary" type="button" '+(cancelTab?'data-tab="'+cancelTab+'"':'data-action="close-modal"')+'>Cancelar</button><button class="'+(body?'danger':'primary')+'" type="submit">'+label+'</button></div><p class="error gap-top" role="alert"></p>';}
 function cloudDeleteUser(id){
  const u=state.users.find(u=>u.id===id);if(!u||u.name===state.login)return;
- openModal('Eliminar acceso',`<form class="management-form" id="delete-user-form"><p>¿Eliminar el acceso de <b>${esc(u.display_name||u.name)}</b> (${esc(u.login_name||u.name)})?</p><p class="note gap-top">Ya no podrá entrar y se retirarán sus dispositivos. Sus movimientos y pagos conservarán su historial.</p>${managementActions('Eliminar acceso',true)}</form>`);
+ openModal('Eliminar acceso',`<form class="management-form" id="delete-user-form"><p>¿Eliminar el acceso de <b>${esc(u.display_name||u.name)}</b> (${esc(u.login_name||u.name)})?</p><p class="note gap-top">Ya no podrá entrar y se cerrarán sus sesiones. Sus movimientos y pagos conservarán su historial.</p>${managementActions('Eliminar acceso',true)}</form>`);
  managementForm('delete-user-form',async()=>{await request('user-delete',{id,confirmed:true});closeModal();await refresh();toast('Acceso eliminado. Historial conservado.');});
 }
 async function cloudApplication(){
