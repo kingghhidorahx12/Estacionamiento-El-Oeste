@@ -7,6 +7,9 @@ test('cloud output includes versioned boot script and a legacy-safe startup path
  const html=await built('index.html'),compat=await built('compat.js');
  assert.match(html,/src="\/compat\.js\?v=[a-f0-9]{16}"/);
  assert.match(compat,/MutationObserver/);
+ assert.match(compat,/installLegacyDialog/);
+ assert.match(html,/href="\/legacy-dialog\.css\?v=[a-f0-9]{16}"/);
+ assert.match(await built('legacy-dialog.css'),/legacy-dialog-backdrop/);
  assert.match(compat,/loading\.hidden=true/);
  assert.match(compat,/No se pudo iniciar El Oeste/);
  assert.match(compat,/Reintentar carga/);
