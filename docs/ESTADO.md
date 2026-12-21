@@ -706,3 +706,18 @@ El cotejo previo/posterior conservó las huellas de once tablas; hubo diferencia
 | app.js | `20521623dfb5e955994de99660d7d701c7d29f90df2f998a8b9ae7c27f159889` |
 | cloud.css | `c9c71a58525a4f8f73ccbf2259447068c71c64924e00e05e640e66af2db6618e` |
 | sw.js | `632d2d6cedbdebb52e75d064537824c0276d8a01c0e94081f9c9b21502d393cd` |
+
+## Pensiones liquidadas y ajuste independiente de importe · 21/12/2026
+
+Código: `ac6b78d9839a4018c79284880073a6153dbd6227`. El estado del servidor excluye las mensualidades vencidas y pagadas (incluidos pagos históricos), antes del límite de la consulta. Se mantienen contratos vigentes/futuros, y el administrador conserva las pensiones vencidas con saldo pendiente para poder liquidarlas. No se elimina ningún contrato, cobro ni movimiento histórico; una visita activa conserva su cobertura y ocupa su tarjeta hasta su salida.
+
+Nuevo flujo de Ajustar importe: formulario separado con Guardar ajuste, motivo y autorización administrativa (usuario/PIN del administrador si opera un empleado). El importe acordado queda fijo como metadato de la estancia, sin alterar el snapshot de tarifas, hasta un ajuste posterior o Restablecer cálculo automático. La tarjeta sigue asignada, la estancia activa y no se crean cargos ni ingresos hasta confirmar el pago o salida a cuenta. Un cambio de servicio por cancelación de lavado o extravío restablece el cálculo, se avisa en la UI y se audita el ajuste descartado. Revisión de estancia y guardas transaccionales protegen del cierre concurrente y de pantallas obsoletas. Se conserva la compatibilidad de la salida con clientes anteriores y no se persiste el PIN de autorización en el navegador. Sin migraciones D1 ni cambios en tarifas, QR, configuración, autoridad, Android, El Muelle o datos reales.
+
+Verificación local Node 24.24.0: `npm ci` y `npm test`, build y dry-run correctos, 107/107 pruebas (0 fallos), incluidas integración HTTP/workerd, simulación SQLite, UI en VM y seguridad del cliente. No se desplegó a Cloudflare; siguen pendientes verificación visual en navegador real y comprobación física del propietario. Huellas del build local (versión `f935ee8186854444`):
+
+| Asset | SHA-256 |
+|---|---|
+| index.html | `a8a510faccd4a1c641a99d0cb972f7c820fbe5c8f6550f10b540718ec6b594f2` |
+| app.js | `61d3f1e81aeb6431bc150576dcaa78f2c847b931fbcaec0ee0ee5b70f1507fd6` |
+| cloud-client.js | `737270e1cb96bc989460eaaa16899c08796153c5f7d521ea8b73752d61722501` |
+| sw.js | `bfc150747f40bad06d9956f9a320d97337d06c80367aadac3e42f67d469ab508` |
