@@ -64,7 +64,7 @@ export class Api{
     this.config(),
     this.store.all("SELECT s.*,c.state AS card_state FROM stays s JOIN cards c ON c.id=s.card_id WHERE s.state='active' ORDER BY s.entered DESC"),
     this.store.all('SELECT id,state FROM cards ORDER BY id'),
-    this.store.all('SELECT m.*,CASE WHEN p.id IS NOT NULL OR q.total IS NOT NULL AND coalesce((SELECT sum(cents) FROM charge_allocations WHERE charge_id=q.id),0)>=q.total THEN 1 ELSE 0 END AS paid,q.total-coalesce((SELECT sum(cents) FROM charge_allocations WHERE charge_id=q.id),0) AS balance,q.id AS charge_id FROM monthly m LEFT JOIN payments p ON p.monthly_id=m.id LEFT JOIN service_charges q ON q.monthly_id=m.id WHERE m.end_at>=? ORDER BY m.created DESC LIMIT 500',this.user.role==='admin'?0:this.at),
+    this.store.all('WITH contracts AS (SELECT m.*,CASE WHEN p.id IS NOT NULL OR q.total IS NOT NULL AND coalesce((SELECT sum(cents) FROM charge_allocations WHERE charge_id=q.id),0)>=q.total THEN 1 ELSE 0 END AS paid,q.total-coalesce((SELECT sum(cents) FROM charge_allocations WHERE charge_id=q.id),0) AS balance,q.id AS charge_id FROM monthly m LEFT JOIN payments p ON p.monthly_id=m.id LEFT JOIN service_charges q ON q.monthly_id=m.id) SELECT * FROM contracts WHERE end_at>=? OR (?=1 AND paid=0) ORDER BY created DESC LIMIT 500',this.at,this.user.role==='admin'?1:0),
     this.history(businessDate(this.at),businessDate(this.at))
    ]);
 
@@ -274,7 +274,7 @@ export class Api{
     tx.audit('entry_cancelled',s.id,{reason:why,authorizedBy});
    }else{
     const service=parse(s.service);
-    if(service.schema===2){requireThat(service.kind==='wash','No hay lavado activo.');const replacement=snapshotService(service.rates,b.replacementServiceId,service.profile,parse(s.vehicle).type,s.entered,await eventsFor(this));requireThat(['hourly','free','pension'].includes(replacement.kind),'Selecciona el servicio de estacionamiento restante.');replacement.customerId=service.customerId;replacement.rateVersion=service.rateVersion;replacement.extras=service.extras;tx.write(`UPDATE stays SET service=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[JSON.stringify(replacement),s.id]);tx.audit('cancel_wash',s.id,{reason:why,authorizedBy});return tx.commit();}
+    if(service.schema===2){requireThat(service.kind==='wash','No hay lavado activo.');const replacement=snapshotService(service.rates,b.replacementServiceId,service.profile,parse(s.vehicle).type,s.entered,await eventsFor(this));requireThat(['hourly','free','pension'].includes(replacement.kind),'Selecciona el servicio de estacionamiento restante.');replacement.customerId=service.customerId;replacement.rateVersion=service.rateVersion;replacement.extras=service.extras;tx.write(`UPDATE stays SET service=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[JSON.stringify(replacement),s.id]);tx.audit('cancel_wash',s.id,{reason:why,authorizedBy,...(service.checkoutAdjustment?{discardedAdjustment:service.checkoutAdjustment.total}:{})});return tx.commit();}
     requireThat(!!service.wash,'No hay lavado activo.');
     if(['day_wash','wash_only'].includes(service.mode)){
      requireThat(['hourly','temporary'].includes(b.replacementMode),'El administrador debe seleccionar la modalidad restante explícitamente.');
@@ -292,10 +292,10 @@ export class Api{
    const service=parse(s.service);
    requireThat(!service.lostCard,'El extravío ya fue registrado.');
    requireThat(b.vehicleConfirmed===true&&b.lossConfirmed===true,'Confirma el vehículo y la declaración de extravío.');
-   const why=reason(b),token=random();service.lostCard=true;
+   const why=reason(b),token=random(),discardedAdjustment=service.checkoutAdjustment?.total;delete service.checkoutAdjustment;service.lostCard=true;
    tx.write(`UPDATE stays SET service=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[JSON.stringify(service),s.id]);
    tx.write(`UPDATE cards SET state='lost',token_hash=?,token_box=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[await hash(token),await seal(token,this.env.DATA_KEY,'card:'+s.card_id),s.card_id]);
-   tx.audit('lost_card',s.id,{reason:why});
+   tx.audit('lost_card',s.id,{reason:why,...(discardedAdjustment!=null?{discardedAdjustment}:{})});
    return tx.commit();
   }
 

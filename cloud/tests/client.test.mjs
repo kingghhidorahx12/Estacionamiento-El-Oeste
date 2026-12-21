@@ -15,3 +15,9 @@ test('delivery PIN remains only in memory and incorrect PIN does not discard the
  await assert.rejects(c.call('delivery-reset',{pin:'65432198',snapshot:'synthetic-preview',confirmation:'LIMPIAR',confirmed:true}),/PIN incorrecto/);
  assert.equal(signedOut,false);assert.equal(headers['X-Oeste-Epoch'],'3');assert.equal(Object.keys(c.records).length,0);
 });
+
+test('adjustment authorization does not persist admin PIN or a PIN fingerprint and uses the same retry key',async()=>{
+ const ids=[],c=fixture(async(url,opts)=>{if(url.startsWith('/api/operation?'))return response(200,{found:false});ids.push(opts.headers['Idempotency-Key']);throw new Error('timeout');});
+ const body={id:'stay-id',expectedRevision:0,expectedTotal:5000,resolvedTotal:4000,reason:'Acuerdo ficticio',adminName:'admin',adminPin:'65432198'};
+ await assert.rejects(c.call('catalog-adjust',body));await assert.rejects(c.call('catalog-adjust',body));assert.equal(ids[0],ids[1]);assert.equal(Object.keys(c.records).length,0);
+});

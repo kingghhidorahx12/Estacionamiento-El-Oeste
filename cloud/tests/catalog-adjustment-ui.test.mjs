@@ -1,0 +1,17 @@
+import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';
+const source=readFileSync(new URL('../catalog-ui.js',import.meta.url),'utf8'),start=source.indexOf('function catalogCheckoutView('),end=source.indexOf('function catalogRenderVehicles(',start);
+function scene(role='admin'){
+ const forms={},actions={},calls=[],toasts=[],stay={id:'stay',revision:3,card_id:1,card_state:'assigned',service:JSON.stringify({schema:2,kind:'free',serviceLabel:'Tiempo libre',profile:'normal'}),vehicle:JSON.stringify({plate:'SYN01'}),quote:{lines:[{label:'Tiempo libre',cents:5000}],total:5000}};
+ const state={role,stays:[stay],customers:[]},node=()=>({addEventListener:(event,fn)=>actions[event]=fn});
+ const context=vm.createContext({state,profileNames:{normal:'Normal'},esc:String,cardNumber:String,money:n=>'$'+(n/100).toFixed(2),cents:n=>Math.round(Number(n)*100),document:{documentElement:{classList:{contains:()=>false}}},$:s=>forms[s]||node(),managementActions:label=>'<button type="submit">'+label+'</button><p role="alert"></p>',openModal:(title,html)=>{context.html=html;context.title=title;forms['#catalog-checkout-form']={elements:{}};forms['#catalog-adjustment-form']={elements:{resolvedTotal:{value:'40.00'},reason:{value:'Acuerdo con cliente'},...(role==='employee'?{adminName:{value:'admin'},adminPin:{value:'123456'}}:{})},querySelector:()=>node()};},managementForm:(id,fn)=>{context.submit=()=>fn(forms['#'+id]);},request:async(path,body)=>{calls.push({path,body});return {total:4000};},closeModal:()=>{context.closed=true;},refresh:async()=>{},toast:m=>toasts.push(m)});
+ vm.runInContext(source.slice(start,end),context);return {context,stay,forms,calls,actions,toasts};
+}
+test('adjustment has its own save form, does not submit checkout, and later checkout sends only the saved quote',async()=>{
+ const s=scene();s.context.catalogCheckoutView('stay');assert.match(s.context.html,/type="button"[^>]*data-open-adjustment/);assert.match(s.context.html,/Confirmar pago y salida/);
+ s.actions.click();assert.match(s.context.html,/Guardar ajuste/);assert.doesNotMatch(s.context.html,/Confirmar pago y salida/);
+ await s.context.submit();assert.equal(s.calls[0].path,'catalog-adjust');assert.equal(s.calls[0].body.resolvedTotal,4000);assert.equal(s.calls[0].body.expectedRevision,3);assert.equal(s.calls[0].body.paymentConfirmed,undefined);assert.match(s.toasts[0],/sigue abierto/);
+ s.stay.quote={lines:[],total:4000,adjusted:true,calculatedTotal:5000};s.stay.revision=4;s.context.catalogCheckoutView('stay');assert.match(s.context.html,/Importe acordado guardado/);await s.context.submit();assert.equal(s.calls[1].path,'catalog-checkout');assert.equal(s.calls[1].body.expectedTotal,4000);assert.equal(s.calls[1].body.expectedRevision,4);assert.equal(s.calls[1].body.resolvedTotal,undefined);
+});
+test('employee adjustment requires administrator authorization and a saved adjustment can be restored',async()=>{
+ const s=scene('employee');s.stay.quote={lines:[],total:4000,adjusted:true,calculatedTotal:5000};s.context.catalogAdjustmentView('stay');assert.match(s.context.html,/Restablecer cálculo automático/);assert.match(s.context.html,/name="adminPin" required type="password"/);s.forms['#catalog-adjustment-form'].elements.reset={checked:true};await s.context.submit();assert.equal(s.calls[0].path,'catalog-adjust');assert.equal(s.calls[0].body.reset,true);assert.equal(s.calls[0].body.adminPin,'123456');assert.equal(s.calls[0].body.resolvedTotal,undefined);
+});

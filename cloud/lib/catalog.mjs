@@ -97,5 +97,7 @@ export function pricing(stay,at,events=[]){
  }
  for(const item of s.extras||[])add(item.category,item.name,item.price);
  if(s.lostCard)add('lost_card','Tarjeta extraviada',s.lostPrice??s.rates.lostCard);
- const total=lines.reduce((v,l)=>v+l.cents,0);amount({total},'total');return {lines,total,blocked:false,reason:'',at,segments,overdueMs,coverageEnd};
+ const total=lines.reduce((v,l)=>v+l.cents,0);amount({total},'total');const calculated={lines,total,blocked:false,reason:'',at,segments,overdueMs,coverageEnd};
+ // A separately authorized agreement is fixed until explicitly replaced or reset.
+ const adjustment=s.checkoutAdjustment;return adjustment?{...calculated,lines:adjustment.lines,total:adjustment.total,segments:[],adjusted:true,calculatedTotal:total}:calculated;
 }

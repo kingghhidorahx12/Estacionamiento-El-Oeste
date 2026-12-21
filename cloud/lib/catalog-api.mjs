@@ -19,6 +19,7 @@ export async function catalogRead(api,path,params){
  return null;
 }
 function portion(lines,offset,cents){const result=[];for(const l of lines){const skip=Math.min(offset,l.cents);offset-=skip;const n=Math.min(cents,l.cents-skip);if(n>0)result.push({...l,cents:n});cents-=n;if(!cents)break;}requireThat(cents===0,'El desglose no coincide con el saldo.');return result;}
+function adjustedLines(q,total){return total<=q.total?portion(q.lines,0,total):[...q.lines,line('administrative_adjustment','Ajuste de importe autorizado',total-q.total)];}
 function charge(api,tx,{stay=null,monthly=null,customer=null,lines,total}){
  const id=crypto.randomUUID();amount({total},'total');requireThat(lines.reduce((n,l)=>n+l.cents,0)===total,'Desglose inválido.');
  tx.write(`INSERT INTO service_charges(id,stay_id,monthly_id,customer_id,total,lines,actor,created) SELECT ?,?,?,?,?,?,?,? WHERE ${tx.exists()}`,[id,stay,monthly,customer,total,json(lines),api.user.name,api.at]);return {id,total,lines,paid:0};
@@ -38,7 +39,7 @@ async function profileCustomer(api,tx,b,config,allowContract=false){
  requireThat(c&&(c.active&&!c.deleted_at||covered),'Selecciona un cliente de Presidencia autorizado.');tx.guard('EXISTS(SELECT 1 FROM customers WHERE id=? AND revision=?)',[c.id,c.revision]);return c;
 }
 export async function catalogWrite(api,path,b,tx){
- const routes=['catalog-save','customer-save','customer-delete','event-start','event-end','catalog-entry','catalog-checkout','catalog-monthly','catalog-service','account-pay','account-charge-void','monthly-charge-pay'];if(!routes.includes(path))return null;
+ const routes=['catalog-save','customer-save','customer-delete','event-start','event-end','catalog-entry','catalog-adjust','catalog-checkout','catalog-monthly','catalog-service','account-pay','account-charge-void','monthly-charge-pay'];if(!routes.includes(path))return null;
  if(path==='catalog-save'){
   admin(api.user);const c=validateCatalog(b.config),previous=await api.config();requireThat(previous.version===integer(b,'version'),'Actualiza la configuración antes de guardar.',409,'CONFIG_CHANGED');
   const old=catalogConfig(parse(previous.body)).catalog;
@@ -85,9 +86,22 @@ export async function catalogWrite(api,path,b,tx){
   tx.guard('(SELECT coalesce(sum(q.total),0) FROM service_charges q WHERE customer_id=? AND NOT EXISTS(SELECT 1 FROM charge_voids v WHERE v.charge_id=q.id))-(SELECT coalesce(sum(a.cents),0) FROM charge_allocations a JOIN service_charges q ON q.id=a.charge_id WHERE q.customer_id=?)=?',[customer.id,customer.id,balance]);
   tx.result=settle(api,tx,rows,n);tx.audit('account_payment',customer.id,{amount:n});return tx.commit();
  }
+ if(path==='catalog-adjust'){
+  const stay=await api.active(b.id),service=parse(stay.service);requireThat(service.schema===2,'Usa la salida correspondiente a este registro anterior.');api.guardStay(tx,stay);
+  requireThat(integer(b,'expectedRevision')===stay.revision,'El servicio cambió. Actualiza antes de guardar.',409,'CONFLICT');
+  const displayedTotal=amount(b,'expectedTotal'),previous=service.checkoutAdjustment,reset=b.reset===true;
+  const total=reset?null:amount(b,'resolvedTotal'),why=reason(b),author=await api.cancelAuthorization(b,tx);
+  requireThat(!reset||previous,'No hay ajuste guardado.');
+  delete service.checkoutAdjustment;
+  const q=pricing({...stay,service},api.at,await eventsFor(api));
+  if(reset){tx.audit('administrative_adjustment_reset',stay.id,{previousTotal:previous.total,original:q.total,reason:why,authorizedBy:author});}
+  else{service.checkoutAdjustment={total,lines:adjustedLines(q,total),original:q.total,at:api.at};tx.audit('administrative_resolution',stay.id,{saved:true,original:q.total,displayedTotal,total,previousTotal:previous?.total??null,reason:why,authorizedBy:author});}
+  tx.write(`UPDATE stays SET service=?,revision=revision+1 WHERE id=? AND ${tx.exists()}`,[json(service),stay.id]);
+  tx.result={id:stay.id,total:reset?q.total:total,adjusted:!reset,revision:stay.revision+1};return tx.commit();
+ }
  if(path==='catalog-checkout'){
-  const stay=await api.active(b.id),service=parse(stay.service);requireThat(service.schema===2,'Usa la salida correspondiente a este registro anterior.');api.guardStay(tx,stay);requireThat(b.vehicleConfirmed===true,'Confirma el vehículo.');const q=pricing(stay,api.at,await eventsFor(api)),displayedTotal=amount(b,'expectedTotal'),adjusted=b.resolvedTotal!=null;if(!adjusted)requireThat(displayedTotal===q.total,'El importe cambió. Actualiza antes de confirmar.',409,'TOTAL_CHANGED');
-  let lines=q.lines,total=q.total;if(adjusted){const author=await api.cancelAuthorization(b,tx),why=reason(b);total=amount(b,'resolvedTotal');lines=total<=q.total?portion(lines,0,total):[...lines,line('administrative_adjustment','Ajuste de importe autorizado',total-q.total)];tx.audit('administrative_resolution',stay.id,{original:q.total,displayedTotal,total,reason:why,authorizedBy:author});}
+  const stay=await api.active(b.id),service=parse(stay.service);requireThat(service.schema===2,'Usa la salida correspondiente a este registro anterior.');api.guardStay(tx,stay);if(b.expectedRevision!=null)requireThat(integer(b,'expectedRevision')===stay.revision,'El servicio cambió. Actualiza antes de confirmar.',409,'CONFLICT');requireThat(b.vehicleConfirmed===true,'Confirma el vehículo.');const q=pricing(stay,api.at,await eventsFor(api)),displayedTotal=amount(b,'expectedTotal'),adjusted=b.resolvedTotal!=null;if(!adjusted)requireThat(displayedTotal===q.total,'El importe cambió. Actualiza antes de confirmar.',409,'TOTAL_CHANGED');
+  let lines=q.lines,total=q.total;if(adjusted){const author=await api.cancelAuthorization(b,tx),why=reason(b);total=amount(b,'resolvedTotal');lines=adjustedLines(q,total);tx.audit('administrative_resolution',stay.id,{original:q.total,displayedTotal,total,reason:why,authorizedBy:author});}
   if(Number.isSafeInteger(b.received)&&!b.onAccount)requireThat(b.received>=total,'El efectivo recibido es insuficiente.');
   requireThat(b.onAccount===true||b.paymentConfirmed===true,'Confirma el pago o el registro a cuenta.');requireThat(!b.onAccount||service.profile==='presidencia'&&service.customerId,'Sólo Presidencia puede registrar a cuenta.');
   const c=charge(api,tx,{stay:stay.id,customer:service.customerId||null,lines,total});tx.result=b.onAccount?{id:c.id,total,onAccount:true,lines}:settle(api,tx,[c],total);if(Number.isSafeInteger(b.received)&&!b.onAccount)tx.result={...tx.result,received:b.received,change:b.received-total};

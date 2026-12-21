@@ -4,7 +4,7 @@ function managementForm(id,run){
  form.addEventListener('submit',async event=>{
   event.preventDefault();event.stopImmediatePropagation();if(form.dataset.sending||!form.reportValidity())return;
   form.dataset.sending='1';const button=form.querySelector('[type=submit]'),error=form.querySelector('[role=alert]');button.disabled=true;
-  try{await run(form);}catch(e){if(error)error.textContent=e.message;else toast(e.message);}finally{delete form.dataset.sending;button.disabled=document.documentElement.classList.contains('cloud-offline')&&['entry-form','catalog-checkout-form','catalog-counter','catalog-abono'].includes(form.id);}
+  try{await run(form);}catch(e){if(error)error.textContent=e.message;else toast(e.message);}finally{delete form.dataset.sending;button.disabled=document.documentElement.classList.contains('cloud-offline')&&['entry-form','catalog-checkout-form','catalog-adjustment-form','catalog-counter','catalog-abono'].includes(form.id);}
  });
 }
 function managementActions(label,body,cancelTab=''){return '<div class="modal-actions"><button class="secondary" type="button" '+(cancelTab?'data-tab="'+cancelTab+'"':'data-action="close-modal"')+'>Cancelar</button><button class="'+(body?'danger':'primary')+'" type="submit">'+label+'</button></div><p class="error gap-top" role="alert"></p>';}
